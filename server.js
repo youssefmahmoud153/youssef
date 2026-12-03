@@ -1,0 +1,525 @@
+const express = require('express');
+const multer = require('multer');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const app = express();
+const PORT = process.env.PORT || 3456;
+
+const DATA_DIR = path.join(__dirname, 'data');
+const UPLOADS_DIR = path.join(__dirname, 'uploads');
+const DB_PATH = path.join(DATA_DIR, 'db.json');
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+app.use(express.json({ limit: '10mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+app.use('/uploads', express.static(UPLOADS_DIR));
+
+// Multer storage for MoM, BRD, Blueprint, Handover, Sign-off, and Client Data files
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, UPLOADS_DIR),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname);
+    const safeBase = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
+    cb(null, `${Date.now()}-${safeBase}${ext}`);
+  }
+});
+const upload = multer({ storage, limits: { fileSize: 25 * 1024 * 1024 } });
+
+const DEFAULT_STAGES = [
+  'Discovery',
+  'BRD & Blueprint',
+  'Configuration & Dev',
+  'Data Migration',
+  'UAT',
+  'Go-Live',
+  'Handover & Support'
+];
+
+function createDefaultDocs() {
+  const now = new Date().toISOString();
+  return [
+    { id: crypto.randomUUID(), docType: 'MoM', title: 'محضر اجتماع الاكتشاف (Kickoff MoM)', status: 'Not Started', version: 'v1.0', meetingDate: '', fileUrl: '', fileName: '', notes: '', updatedAt: now },
+    { id: crypto.randomUUID(), docType: 'BRD', title: 'وثيقة متطلبات الأعمال (BRD)', status: 'Not Started', version: 'v1.0', meetingDate: '', fileUrl: '', fileName: '', notes: '', updatedAt: now },
+    { id: crypto.randomUUID(), docType: 'Blueprint', title: 'وثيقة التصميم والمطابقة (Blueprint / Fit-Gap)', status: 'Not Started', version: 'v1.0', meetingDate: '', fileUrl: '', fileName: '', notes: '', updatedAt: now },
+    { id: crypto.randomUUID(), docType: 'UAT', title: 'خطة وسجل اختبارات القبول (UAT)', status: 'Not Started', version: 'v1.0', meetingDate: '', fileUrl: '', fileName: '', notes: '', updatedAt: now },
+    { id: crypto.randomUUID(), docType: 'Handover', title: 'محضر التسليم النهائي (Handover)', status: 'Not Started', version: 'v1.0', meetingDate: '', fileUrl: '', fileName: '', notes: '', updatedAt: now },
+    { id: crypto.randomUUID(), docType: 'Sign-off', title: 'اعتماد الإطلاق النهائي (Go-Live Sign-off)', status: 'Not Started', version: 'v1.0', meetingDate: '', fileUrl: '', fileName: '', notes: '', updatedAt: now }
+  ];
+}
+
+function createDefaultDataRequests() {
+  const now = new Date().toISOString();
+  return [
+    { id: crypto.randomUUID(), title: 'شجرة الحسابات (Chart of Accounts)', category: 'Accounting', status: 'Requested', clientFileUrl: '', clientFileName: '', clientNote: '', pmNote: 'يفضل بصيغة Excel', dueDate: '', updatedAt: now },
+    { id: crypto.randomUUID(), title: 'قائمة الأصناف والمنتجات (Products & BOMs)', category: 'Inventory', status: 'Requested', clientFileUrl: '', clientFileName: '', clientNote: '', pmNote: 'شاملة الباركود ووحدات القياس', dueDate: '', updatedAt: now },
+    { id: crypto.randomUUID(), title: 'بيانات العملاء والموردين (Partners)', category: 'Sales/Purchase', status: 'Requested', clientFileUrl: '', clientFileName: '', clientNote: '', pmNote: 'مع الأرقام الضريبية وشروط الدفع', dueDate: '', updatedAt: now },
+    { id: crypto.randomUUID(), title: 'الأرصدة الافتتاحية (Opening Balances & Stock)', category: 'Accounting', status: 'Requested', clientFileUrl: '', clientFileName: '', clientNote: '', pmNote: 'بتاريخ القطع المعتمد', dueDate: '', updatedAt: now },
+    { id: crypto.randomUUID(), title: 'بيانات الموظفين والعقود (HR Employees)', category: 'HR', status: 'Requested', clientFileUrl: '', clientFileName: '', clientNote: '', pmNote: 'شاملة أرصدة الإجازات', dueDate: '', updatedAt: now }
+  ];
+}
+
+function seedDatabase() {
+  const now = new Date().toISOString();
+  const db = {
+    projects: [
+      {
+        id: crypto.randomUUID(),
+        name: 'مصنع النور للأبواب الخشبية - تطبيق ERP متكامل',
+        clientName: 'مصنع النور للأبواب',
+        clientContact: 'أ. محمود عبد الرحمن',
+        clientPhone: '+20 100 555 0192',
+        pm: 'يوسف محمود صفوت',
+        odooVersion: 'Odoo 19',
+        odooEdition: 'Enterprise',
+        stage: 'BRD & Blueprint',
+        progress: 35,
+        modules: ['Accounting', 'Inventory', 'Manufacturing', 'Purchase', 'Sales', 'HR'],
+        portalToken: 'alnoor-doors-2026',
+        notes: 'مشروع تصنيع أبواب خشبية - التركيز على Landed Costs للخشب المستورد و Subcontracting للطلاء.',
+        createdAt: now,
+        updatedAt: now,
+        servers: [
+          { id: crypto.randomUUID(), envType: 'Staging', hosting: 'Odoo.sh', url: 'https://alnoor-staging.odoo.com', dbName: 'alnoor_stg_19', ipAddress: 'Odoo.sh Branch: staging', sshOrPanelNote: 'فرع التطوير والاختبار UAT', status: 'Active' },
+          { id: crypto.randomUUID(), envType: 'Production', hosting: 'Odoo.sh', url: 'https://alnoor-erp.odoo.com', dbName: 'alnoor_prod_19', ipAddress: 'Odoo.sh Branch: main', sshOrPanelNote: 'جاهز للتهيئة بعد اعتماد Blueprint', status: 'Maintenance' }
+        ],
+        documents: [
+          { id: crypto.randomUUID(), docType: 'MoM', title: 'محضر ورشة اكتشاف المشتريات والمخازن', status: 'Approved', version: 'v1.0', meetingDate: '2026-11-28', fileUrl: '', fileName: '', notes: 'تم اعتماد دورة الشراء الثلاثية', updatedAt: now },
+          { id: crypto.randomUUID(), docType: 'BRD', title: 'وثيقة متطلبات الأعمال (BRD)', status: 'Waiting Client', version: 'v1.2', meetingDate: '2026-12-01', fileUrl: '', fileName: '', notes: 'بانتظار توقيع المدير المالي على سقوف الاعتماد', updatedAt: now },
+          { id: crypto.randomUUID(), docType: 'Blueprint', title: 'وثيقة التصميم (Blueprint & Fit-Gap)', status: 'Draft', version: 'v0.9', meetingDate: '', fileUrl: '', fileName: '', notes: 'جاري استكمال قسم التصنيع', updatedAt: now },
+          { id: crypto.randomUUID(), docType: 'UAT', title: 'سيناريوهات اختبارات القبول (UAT)', status: 'Not Started', version: 'v1.0', meetingDate: '', fileUrl: '', fileName: '', notes: '', updatedAt: now },
+          { id: crypto.randomUUID(), docType: 'Handover', title: 'محضر التسليم النهائي (Handover)', status: 'Not Started', version: 'v1.0', meetingDate: '', fileUrl: '', fileName: '', notes: '', updatedAt: now },
+          { id: crypto.randomUUID(), docType: 'Sign-off', title: 'اعتماد الإطلاق (Go-Live Sign-off)', status: 'Not Started', version: 'v1.0', meetingDate: '', fileUrl: '', fileName: '', notes: '', updatedAt: now }
+        ],
+        dataRequests: [
+          { id: crypto.randomUUID(), title: 'شجرة الحسابات (COA)', category: 'Accounting', status: 'Imported', clientFileUrl: '', clientFileName: 'COA_Alnoor.xlsx', clientNote: 'تم الإرسال بعد المراجعة', pmNote: 'تم الرفع على Staging بنجاح', dueDate: '2026-12-02', updatedAt: now },
+          { id: crypto.randomUUID(), title: 'قائمة الأصناف وقوائم المواد (BOMs)', category: 'Inventory', status: 'Needs Revision', clientFileUrl: '', clientFileName: 'Products_v1.xlsx', clientNote: '', pmNote: 'ينقصها وحدات القياس للألواح الخشبية', dueDate: '2026-12-06', updatedAt: now },
+          { id: crypto.randomUUID(), title: 'أرصدة الموردين والعملاء الافتتاحية', category: 'Accounting', status: 'Requested', clientFileUrl: '', clientFileName: '', clientNote: '', pmNote: 'مطلوب قبل بدء UAT', dueDate: '2026-12-10', updatedAt: now }
+        ],
+        tasks: [
+          { id: crypto.randomUUID(), title: 'ضبط قواعد Landed Costs وتكاليف التخليص الجمركي', ownerType: 'Internal Team', assignee: 'يوسف محمود صفوت', priority: 'High', status: 'In Progress', dueDate: '2026-12-07', notes: 'توزيع حسب القيمة والوزن' },
+          { id: crypto.randomUUID(), title: 'مراجعة واعتماد وثيقة BRD وإرسال تعديل شيت الأصناف', ownerType: 'Waiting on Client', assignee: 'أ. محمود عبد الرحمن', priority: 'High', status: 'Blocked', dueDate: '2026-12-06', notes: 'متوقف عليها بناء الـ BOMs' }
+        ],
+        followUps: [
+          { id: crypto.randomUUID(), date: '2026-12-03', channel: 'Meeting', summary: 'مراجعة مسودة BRD وتوضيح ملاحظات شيت الأصناف', nextAction: 'متابعة استلام تعديل الأصناف يوم السبت', by: 'يوسف محمود صفوت' }
+        ]
+      },
+      {
+        id: crypto.randomUUID(),
+        name: 'شركة الأمل للتجارة والتوزيع - Odoo 20',
+        clientName: 'شركة الأمل للتوزيع',
+        clientContact: 'م. كريم طارق',
+        clientPhone: '+20 111 222 3344',
+        pm: 'يوسف محمود صفوت',
+        odooVersion: 'Odoo 20',
+        odooEdition: 'Enterprise',
+        stage: 'UAT',
+        progress: 75,
+        modules: ['Sales', 'Purchase', 'Inventory', 'Accounting', 'Project'],
+        portalToken: 'alamal-dist-2026',
+        notes: 'تطبيق متعدد الفروع مع ربط الفوترة الإلكترونية.',
+        createdAt: now,
+        updatedAt: now,
+        servers: [
+          { id: crypto.randomUUID(), envType: 'Staging', hosting: 'VPS', url: 'https://test.alamal-erp.com', dbName: 'alamal_uat', ipAddress: '185.22.104.18', sshOrPanelNote: 'Ubuntu 24.04 + Nginx SSL', status: 'Active' },
+          { id: crypto.randomUUID(), envType: 'Production', hosting: 'VPS', url: 'https://erp.alamal-erp.com', dbName: 'alamal_prod', ipAddress: '185.22.104.19', sshOrPanelNote: 'تجهيز النسخ الاحتياطي اليومي', status: 'Active' }
+        ],
+        documents: createDefaultDocs().map((d) => {
+          if (['MoM', 'BRD', 'Blueprint'].includes(d.docType)) return { ...d, status: 'Approved' };
+          if (d.docType === 'UAT') return { ...d, status: 'Waiting Client', notes: 'تم تسليم حسابات الاختبار للفريق' };
+          return d;
+        }),
+        dataRequests: createDefaultDataRequests().map((r, idx) => idx < 3 ? { ...r, status: 'Imported' } : r),
+        tasks: [
+          { id: crypto.randomUUID(), title: 'تدريب فريق المخازن على الجرد والباركود', ownerType: 'Internal Team', assignee: 'فريق التنفيذ - Perfect Tech', priority: 'Medium', status: 'Todo', dueDate: '2026-12-08', notes: '' },
+          { id: crypto.randomUUID(), title: 'توقيع محضر اختبارات القبول UAT', ownerType: 'Waiting on Client', assignee: 'م. كريم طارق', priority: 'High', status: 'Todo', dueDate: '2026-12-09', notes: '' }
+        ],
+        followUps: [
+          { id: crypto.randomUUID(), date: '2026-12-02', channel: 'WhatsApp', summary: 'إرسال رابط بوابة العميل لرفع الأرصدة الافتتاحية النهائية', nextAction: 'تأكيد استلام الأرصدة قبل Go-Live', by: 'يوسف محمود صفوت' }
+        ]
+      }
+    ]
+  };
+  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+  return db;
+}
+
+function readDb() {
+  if (!fs.existsSync(DB_PATH)) {
+    return seedDatabase();
+  }
+  const raw = fs.readFileSync(DB_PATH, 'utf8');
+  return JSON.parse(raw);
+}
+
+function writeDb(db) {
+  const tmpPath = `${DB_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), 'utf8');
+  fs.renameSync(tmpPath, DB_PATH);
+}
+
+function findProject(db, id) {
+  return db.projects.find((p) => p.id === id);
+}
+
+// --- Admin / PMO API ---
+
+app.get('/api/meta', (req, res) => {
+  res.json({
+    stages: DEFAULT_STAGES,
+    versions: ['Odoo 16', 'Odoo 17', 'Odoo 18', 'Odoo 19', 'Odoo 20'],
+    editions: ['Enterprise', 'Community'],
+    docTypes: ['MoM', 'BRD', 'Blueprint', 'Fit-Gap', 'UAT', 'Handover', 'Sign-off'],
+    docStatuses: ['Not Started', 'Draft', 'Waiting Client', 'Approved'],
+    dataStatuses: ['Requested', 'Received', 'Needs Revision', 'Imported']
+  });
+});
+
+app.get('/api/projects', (req, res) => {
+  const db = readDb();
+  res.json(db.projects);
+});
+
+app.get('/api/projects/:id', (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  res.json(project);
+});
+
+app.post('/api/projects', (req, res) => {
+  const db = readDb();
+  const now = new Date().toISOString();
+  const body = req.body || {};
+  const slug = (body.clientName || body.name || 'client')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 20) || 'project';
+  const token = `${slug}-${crypto.randomBytes(3).toString('hex')}`;
+
+  const project = {
+    id: crypto.randomUUID(),
+    name: body.name || 'مشروع جديد',
+    clientName: body.clientName || '',
+    clientContact: body.clientContact || '',
+    clientPhone: body.clientPhone || '',
+    pm: body.pm || 'يوسف محمود صفوت',
+    odooVersion: body.odooVersion || 'Odoo 19',
+    odooEdition: body.odooEdition || 'Enterprise',
+    stage: body.stage || 'Discovery',
+    progress: Number(body.progress) || 10,
+    modules: Array.isArray(body.modules) ? body.modules : ['Accounting', 'Sales', 'Purchase', 'Inventory'],
+    portalToken: token,
+    notes: body.notes || '',
+    createdAt: now,
+    updatedAt: now,
+    servers: [],
+    documents: createDefaultDocs(),
+    dataRequests: createDefaultDataRequests(),
+    tasks: [],
+    followUps: []
+  };
+
+  db.projects.unshift(project);
+  writeDb(db);
+  res.status(201).json(project);
+});
+
+app.patch('/api/projects/:id', (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+
+  const allowed = ['name', 'clientName', 'clientContact', 'clientPhone', 'pm', 'odooVersion', 'odooEdition', 'stage', 'progress', 'modules', 'notes'];
+  for (const key of allowed) {
+    if (req.body[key] !== undefined) {
+      project[key] = req.body[key];
+    }
+  }
+  project.updatedAt = new Date().toISOString();
+  writeDb(db);
+  res.json(project);
+});
+
+app.delete('/api/projects/:id', (req, res) => {
+  const db = readDb();
+  const idx = db.projects.findIndex((p) => p.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Project not found' });
+  db.projects.splice(idx, 1);
+  writeDb(db);
+  res.json({ ok: true });
+});
+
+// Servers CRUD
+app.post('/api/projects/:id/servers', (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const srv = {
+    id: crypto.randomUUID(),
+    envType: req.body.envType || 'Staging',
+    hosting: req.body.hosting || 'Odoo.sh',
+    url: req.body.url || '',
+    dbName: req.body.dbName || '',
+    ipAddress: req.body.ipAddress || '',
+    sshOrPanelNote: req.body.sshOrPanelNote || '',
+    status: req.body.status || 'Active'
+  };
+  project.servers.push(srv);
+  project.updatedAt = new Date().toISOString();
+  writeDb(db);
+  res.status(201).json(srv);
+});
+
+app.delete('/api/projects/:id/servers/:srvId', (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  project.servers = project.servers.filter((s) => s.id !== req.params.srvId);
+  project.updatedAt = new Date().toISOString();
+  writeDb(db);
+  res.json({ ok: true });
+});
+
+// Documents CRUD + File Upload
+app.post('/api/projects/:id/documents', upload.single('file'), (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const now = new Date().toISOString();
+  const doc = {
+    id: crypto.randomUUID(),
+    docType: req.body.docType || 'MoM',
+    title: req.body.title || req.body.docType || 'مستند جديد',
+    status: req.body.status || 'Draft',
+    version: req.body.version || 'v1.0',
+    meetingDate: req.body.meetingDate || '',
+    fileUrl: req.file ? `/uploads/${req.file.filename}` : '',
+    fileName: req.file ? req.file.originalname : '',
+    notes: req.body.notes || '',
+    updatedAt: now
+  };
+  project.documents.push(doc);
+  project.updatedAt = now;
+  writeDb(db);
+  res.status(201).json(doc);
+});
+
+app.patch('/api/projects/:id/documents/:docId', upload.single('file'), (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const doc = project.documents.find((d) => d.id === req.params.docId);
+  if (!doc) return res.status(404).json({ error: 'Document not found' });
+
+  for (const key of ['docType', 'title', 'status', 'version', 'meetingDate', 'notes']) {
+    if (req.body[key] !== undefined) doc[key] = req.body[key];
+  }
+  if (req.file) {
+    doc.fileUrl = `/uploads/${req.file.filename}`;
+    doc.fileName = req.file.originalname;
+  }
+  doc.updatedAt = new Date().toISOString();
+  project.updatedAt = doc.updatedAt;
+  writeDb(db);
+  res.json(doc);
+});
+
+app.delete('/api/projects/:id/documents/:docId', (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  project.documents = project.documents.filter((d) => d.id !== req.params.docId);
+  writeDb(db);
+  res.json({ ok: true });
+});
+
+// Client Data Requests CRUD
+app.post('/api/projects/:id/data-requests', (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const now = new Date().toISOString();
+  const item = {
+    id: crypto.randomUUID(),
+    title: req.body.title || 'ملف بيانات مطلوب',
+    category: req.body.category || 'Other',
+    status: req.body.status || 'Requested',
+    clientFileUrl: '',
+    clientFileName: '',
+    clientNote: '',
+    pmNote: req.body.pmNote || '',
+    dueDate: req.body.dueDate || '',
+    updatedAt: now
+  };
+  project.dataRequests.push(item);
+  project.updatedAt = now;
+  writeDb(db);
+  res.status(201).json(item);
+});
+
+app.patch('/api/projects/:id/data-requests/:itemId', upload.single('file'), (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const item = project.dataRequests.find((r) => r.id === req.params.itemId);
+  if (!item) return res.status(404).json({ error: 'Data request not found' });
+
+  for (const key of ['title', 'category', 'status', 'pmNote', 'clientNote', 'dueDate']) {
+    if (req.body[key] !== undefined) item[key] = req.body[key];
+  }
+  if (req.file) {
+    item.clientFileUrl = `/uploads/${req.file.filename}`;
+    item.clientFileName = req.file.originalname;
+  }
+  item.updatedAt = new Date().toISOString();
+  project.updatedAt = item.updatedAt;
+  writeDb(db);
+  res.json(item);
+});
+
+app.delete('/api/projects/:id/data-requests/:itemId', (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  project.dataRequests = project.dataRequests.filter((r) => r.id !== req.params.itemId);
+  writeDb(db);
+  res.json({ ok: true });
+});
+
+// Tasks CRUD
+app.post('/api/projects/:id/tasks', (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const task = {
+    id: crypto.randomUUID(),
+    title: req.body.title || 'مهمة جديدة',
+    ownerType: req.body.ownerType || 'Internal Team',
+    assignee: req.body.assignee || project.pm,
+    priority: req.body.priority || 'Medium',
+    status: req.body.status || 'Todo',
+    dueDate: req.body.dueDate || '',
+    notes: req.body.notes || ''
+  };
+  project.tasks.unshift(task);
+  project.updatedAt = new Date().toISOString();
+  writeDb(db);
+  res.status(201).json(task);
+});
+
+app.patch('/api/projects/:id/tasks/:taskId', (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const task = project.tasks.find((t) => t.id === req.params.taskId);
+  if (!task) return res.status(404).json({ error: 'Task not found' });
+  for (const key of ['title', 'ownerType', 'assignee', 'priority', 'status', 'dueDate', 'notes']) {
+    if (req.body[key] !== undefined) task[key] = req.body[key];
+  }
+  project.updatedAt = new Date().toISOString();
+  writeDb(db);
+  res.json(task);
+});
+
+app.delete('/api/projects/:id/tasks/:taskId', (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  project.tasks = project.tasks.filter((t) => t.id !== req.params.taskId);
+  writeDb(db);
+  res.json({ ok: true });
+});
+
+// Follow-ups CRUD
+app.post('/api/projects/:id/followups', (req, res) => {
+  const db = readDb();
+  const project = findProject(db, req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const entry = {
+    id: crypto.randomUUID(),
+    date: req.body.date || new Date().toISOString().slice(0, 10),
+    channel: req.body.channel || 'WhatsApp',
+    summary: req.body.summary || '',
+    nextAction: req.body.nextAction || '',
+    by: req.body.by || project.pm
+  };
+  project.followUps.unshift(entry);
+  project.updatedAt = new Date().toISOString();
+  writeDb(db);
+  res.status(201).json(entry);
+});
+
+// --- Client Portal API (Public via shareable token) ---
+
+app.get('/api/portal/:token', (req, res) => {
+  const db = readDb();
+  const project = db.projects.find((p) => p.portalToken === req.params.token);
+  if (!project) return res.status(404).json({ error: 'بوابة المشروع غير موجودة أو الرابط غير صحيح' });
+
+  res.json({
+    name: project.name,
+    clientName: project.clientName,
+    clientContact: project.clientContact,
+    pm: project.pm,
+    odooVersion: project.odooVersion,
+    odooEdition: project.odooEdition,
+    stage: project.stage,
+    progress: project.progress,
+    modules: project.modules,
+    servers: project.servers.map((s) => ({
+      envType: s.envType,
+      url: s.url,
+      status: s.status
+    })),
+    documents: project.documents,
+    dataRequests: project.dataRequests,
+    clientTasks: project.tasks.filter((t) => t.ownerType === 'Waiting on Client')
+  });
+});
+
+app.post('/api/portal/:token/data/:itemId/upload', upload.single('file'), (req, res) => {
+  const db = readDb();
+  const project = db.projects.find((p) => p.portalToken === req.params.token);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const item = project.dataRequests.find((r) => r.id === req.params.itemId);
+  if (!item) return res.status(404).json({ error: 'Item not found' });
+
+  if (req.file) {
+    item.clientFileUrl = `/uploads/${req.file.filename}`;
+    item.clientFileName = req.file.originalname;
+  }
+  if (req.body.clientNote !== undefined) {
+    item.clientNote = req.body.clientNote;
+  }
+  item.status = 'Received';
+  item.updatedAt = new Date().toISOString();
+  project.updatedAt = item.updatedAt;
+  writeDb(db);
+  res.json(item);
+});
+
+app.post('/api/portal/:token/documents/:docId/signoff', (req, res) => {
+  const db = readDb();
+  const project = db.projects.find((p) => p.portalToken === req.params.token);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const doc = project.documents.find((d) => d.id === req.params.docId);
+  if (!doc) return res.status(404).json({ error: 'Document not found' });
+
+  const signerName = (req.body.signerName || project.clientContact || 'العميل').trim();
+  const stamp = new Date().toLocaleDateString('en-CA');
+  doc.status = 'Approved';
+  doc.notes = `${doc.notes ? doc.notes + ' | ' : ''}تم الاعتماد إلكترونياً بواسطة: ${signerName} (${stamp})`;
+  doc.updatedAt = new Date().toISOString();
+  project.updatedAt = doc.updatedAt;
+  writeDb(db);
+  res.json(doc);
+});
+
+app.listen(PORT, () => {
+  console.log(`Perfect PMO Hub running at http://localhost:${PORT}`);
+});

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#4f46e5" />
+  <title>Perfect PMO Hub — إدارة مشاريع Odoo وبوابة العميل</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge">PT</div>
+        <div>
+          <h1 id="headerTitle">Perfect PMO Hub</h1>
+          <p id="headerSub">منصة إدارة مشاريع Odoo — المراحل، السيرفرات، الوثائق، وبوابة العميل</p>
+        </div>
+      </div>
+      <div id="headerActions" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+    </div>
+  </header>
+
+  <main class="container" id="appRoot">
+    <p style="color:#64748b;">جاري التحميل...</p>
+  </main>
+
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal" id="modalContent"></div>
+  </div>
+
+  <div class="toast-msg" id="toastMsg"></div>
+
+  <script src="/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  </script>
+</body>
+</html>
