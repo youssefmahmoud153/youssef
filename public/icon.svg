@@ -1,10 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#4f46e5"/>
-      <stop offset="100%" stop-color="#0ea5e9"/>
+      <stop offset="0%" stop-color="#714b67"/>
+      <stop offset="100%" stop-color="#017e84"/>
     </linearGradient>
   </defs>
   <rect width="128" height="128" rx="28" fill="url(#g)"/>
   <text x="64" y="76" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="48" fill="#ffffff">SD</text>
 </svg>
+

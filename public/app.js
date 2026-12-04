@@ -121,9 +121,10 @@ async function renderLogin() {
   try { status = await api('/api/auth/status'); } catch (e) {}
   const setup = status.setupRequired;
   document.getElementById('appRoot').innerHTML = `
-    <div class="panel" style="max-width:420px;margin:40px auto;">
-      <h2 style="margin-top:0;">${setup ? 'إعداد حساب المدير الأول' : 'تسجيل الدخول'}</h2>
-      <p style="color:var(--muted);font-size:13px;">${setup ? 'اختر كلمة مرور قوية (8 أحرف على الأقل) لحساب المدير.' : 'ادخل بالبريد الإلكتروني وكلمة المرور.'}</p>
+    <div class="login-wrap"><div class="login-card">
+      <div class="login-logo">SD</div>
+      <h2>${setup ? 'إعداد حساب المدير الأول' : 'soldev.tech PMO Hub'}</h2>
+      <p style="color:var(--muted);font-size:13px;margin:0 0 18px;">${setup ? 'اختر كلمة مرور قوية (8 أحرف على الأقل) لحساب المدير.' : 'منصة إدارة مشاريع Odoo — سجّل الدخول للمتابعة'}</p>
       <form onsubmit="${setup ? 'submitSetup(event)' : 'submitLogin(event)'}">
         <div class="field"><label>البريد الإلكتروني</label>
           <input type="text" name="email" class="ltr" style="direction:ltr;" value="${setup ? esc(status.adminEmail) : ''}" ${setup ? 'readonly' : 'required'} autocomplete="username" /></div>
@@ -132,7 +133,7 @@ async function renderLogin() {
         <div id="loginError" style="color:var(--danger);font-size:13px;margin-top:8px;min-height:18px;"></div>
         <button class="btn btn-primary" type="submit" style="width:100%;margin-top:8px;">${setup ? 'إنشاء الحساب والدخول' : 'دخول'}</button>
       </form>
-    </div>
+    </div></div>
   `;
 }
 
