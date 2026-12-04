@@ -1,6 +1,6 @@
 {
-  "name": "Perfect PMO Hub - إدارة مشاريع أودو",
-  "short_name": "Perfect PMO",
+  "name": "soldev.tech PMO Hub - إدارة مشاريع أودو",
+  "short_name": "soldev PMO",
   "description": "منصة متابعة مشاريع Odoo، السيرفرات، الوثائق، وبوابة العميل",
   "start_url": "/",
   "display": "standalone",

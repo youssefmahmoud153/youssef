@@ -702,7 +702,7 @@ function renderFollowUpsTab(panel, p) {
 // --- Client Portal View ---
 async function renderClientPortal(token) {
   document.getElementById('headerTitle').textContent = 'بوابة متابعة مشروع Odoo';
-  document.getElementById('headerSub').textContent = 'Perfect Tech — Client Implementation Portal';
+  document.getElementById('headerSub').textContent = 'soldev.tech — Client Implementation Portal';
   document.getElementById('headerActions').innerHTML = '';
 
   try {

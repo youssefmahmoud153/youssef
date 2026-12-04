@@ -255,7 +255,7 @@ function createSeedProjects() {
       }),
       dataRequests: createDefaultDataRequests().map((r, idx) => (idx < 3 ? { ...r, status: 'Imported' } : r)),
       tasks: [
-        { id: crypto.randomUUID(), title: 'تدريب فريق المخازن على الجرد والباركود', ownerType: 'Internal Team', assignee: 'فريق التنفيذ - Perfect Tech', priority: 'Medium', status: 'Todo', dueDate: '2026-12-08', notes: '' },
+        { id: crypto.randomUUID(), title: 'تدريب فريق المخازن على الجرد والباركود', ownerType: 'Internal Team', assignee: 'فريق التنفيذ - soldev.tech', priority: 'Medium', status: 'Todo', dueDate: '2026-12-08', notes: '' },
         { id: crypto.randomUUID(), title: 'توقيع محضر اختبارات القبول UAT', ownerType: 'Waiting on Client', assignee: 'م. كريم طارق', priority: 'High', status: 'Todo', dueDate: '2026-12-09', notes: '' }
       ],
       followUps: [
@@ -821,7 +821,7 @@ app.post('/api/portal/:token/documents/:docId/signoff', wrap(async (req, res) =>
 
 if (require.main === module) {
   app.listen(PORT, () => {
-    console.log(`Perfect PMO Hub running at http://localhost:${PORT} [storage: ${useSupabase ? 'supabase' : 'local'}]`);
+    console.log(`soldev.tech PMO Hub running at http://localhost:${PORT} [storage: ${useSupabase ? 'supabase' : 'local'}]`);
   });
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "perfect-pmo-hub",
   "version": "1.0.0",
-  "description": "Perfect Tech - Odoo Implementation PMO Hub & Client Portal",
+  "description": "soldev.tech - Odoo Implementation PMO Hub & Client Portal",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
