@@ -123,8 +123,8 @@ async function renderLogin() {
   document.getElementById('appRoot').innerHTML = `
     <div class="login-wrap"><div class="login-card">
       <div class="login-logo">SD</div>
-      <h2>${setup ? 'إعداد حساب المدير الأول' : 'soldev.tech PMO Hub'}</h2>
-      <p style="color:var(--muted);font-size:13px;margin:0 0 18px;">${setup ? 'اختر كلمة مرور قوية (8 أحرف على الأقل) لحساب المدير.' : 'منصة إدارة مشاريع Odoo — سجّل الدخول للمتابعة'}</p>
+      <h2>${setup ? 'إعداد حساب المدير الأول' : 'Soldev.tech Project Management'}</h2>
+      <p style="color:var(--muted);font-size:13px;margin:0 0 18px;">${setup ? 'اختر كلمة مرور قوية (8 أحرف على الأقل) لحساب المدير.' : 'يوسف محمود صفوت — إدارة مشاريع Odoo'}</p>
       <form onsubmit="${setup ? 'submitSetup(event)' : 'submitLogin(event)'}">
         <div class="field"><label>البريد الإلكتروني</label>
           <input type="text" name="email" class="ltr" style="direction:ltr;" value="${setup ? esc(status.adminEmail) : ''}" ${setup ? 'readonly' : 'required'} autocomplete="username" /></div>
@@ -702,8 +702,8 @@ function renderFollowUpsTab(panel, p) {
 
 // --- Client Portal View ---
 async function renderClientPortal(token) {
-  document.getElementById('headerTitle').textContent = 'بوابة متابعة مشروع Odoo';
-  document.getElementById('headerSub').textContent = 'soldev.tech — Client Implementation Portal';
+  document.getElementById('headerTitle').textContent = 'Soldev.tech Project Management — بوابة العميل';
+  document.getElementById('headerSub').textContent = 'يوسف محمود صفوت — Odoo Implementation Portal';
   document.getElementById('headerActions').innerHTML = '';
 
   try {
