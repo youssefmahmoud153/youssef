@@ -66,8 +66,23 @@ document.getElementById('modalBackdrop').addEventListener('click', (e) => {
   if (e.target.id === 'modalBackdrop') closeModal();
 });
 
+let currentUser = null;
+
+function getAuthToken() {
+  return localStorage.getItem('pmoToken') || '';
+}
+
 async function api(url, options = {}) {
-  const res = await fetch(url, options);
+  const headers = { ...(options.headers || {}) };
+  const token = getAuthToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(url, { ...options, headers });
+  if (res.status === 401 && !url.startsWith('/api/auth/login') && !url.startsWith('/api/portal/')) {
+    localStorage.removeItem('pmoToken');
+    currentUser = null;
+    renderLogin();
+    throw new Error('انتهت الجلسة - سجّل الدخول مرة أخرى');
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: 'Request failed' }));
     throw new Error(err.error || 'Request failed');
@@ -87,7 +102,155 @@ async function init() {
     await renderClientPortal(portalToken);
     return;
   }
-  await loadProjects();
+  if (getAuthToken()) {
+    try {
+      const me = await api('/api/auth/me');
+      currentUser = me.user;
+      await loadProjects();
+      return;
+    } catch (e) {
+      localStorage.removeItem('pmoToken');
+    }
+  }
+  await renderLogin();
+}
+
+async function renderLogin() {
+  document.getElementById('headerActions').innerHTML = '';
+  let status = { setupRequired: false, adminEmail: '' };
+  try { status = await api('/api/auth/status'); } catch (e) {}
+  const setup = status.setupRequired;
+  document.getElementById('appRoot').innerHTML = `
+    <div class="panel" style="max-width:420px;margin:40px auto;">
+      <h2 style="margin-top:0;">${setup ? 'إعداد حساب المدير الأول' : 'تسجيل الدخول'}</h2>
+      <p style="color:var(--muted);font-size:13px;">${setup ? 'اختر كلمة مرور قوية (8 أحرف على الأقل) لحساب المدير.' : 'ادخل بالبريد الإلكتروني وكلمة المرور.'}</p>
+      <form onsubmit="${setup ? 'submitSetup(event)' : 'submitLogin(event)'}">
+        <div class="field"><label>البريد الإلكتروني</label>
+          <input type="text" name="email" class="ltr" style="direction:ltr;" value="${setup ? esc(status.adminEmail) : ''}" ${setup ? 'readonly' : 'required'} autocomplete="username" /></div>
+        <div class="field" style="margin-top:10px;"><label>كلمة المرور</label>
+          <input type="password" name="password" required minlength="${setup ? 8 : 1}" autocomplete="${setup ? 'new-password' : 'current-password'}" style="direction:ltr;width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:10px;" /></div>
+        <div id="loginError" style="color:var(--danger);font-size:13px;margin-top:8px;min-height:18px;"></div>
+        <button class="btn btn-primary" type="submit" style="width:100%;margin-top:8px;">${setup ? 'إنشاء الحساب والدخول' : 'دخول'}</button>
+      </form>
+    </div>
+  `;
+}
+
+async function submitLogin(e) {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target).entries());
+  try {
+    const r = await api('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    localStorage.setItem('pmoToken', r.token);
+    currentUser = r.user;
+    await loadProjects();
+  } catch (err) {
+    document.getElementById('loginError').textContent = err.message;
+  }
+}
+
+async function submitSetup(e) {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target).entries());
+  try {
+    const r = await api('/api/auth/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: body.password }) });
+    localStorage.setItem('pmoToken', r.token);
+    currentUser = r.user;
+    await loadProjects();
+  } catch (err) {
+    document.getElementById('loginError').textContent = err.message;
+  }
+}
+
+function logout() {
+  localStorage.removeItem('pmoToken');
+  currentUser = null;
+  state.activeProjectId = null;
+  renderLogin();
+}
+
+function userButtons() {
+  if (!currentUser) return '';
+  return `
+    ${currentUser.role === 'admin' ? '<button class="btn btn-secondary" onclick="showTeamModal()">فريق العمل</button>' : ''}
+    <button class="btn btn-secondary" onclick="showChangePasswordModal()">كلمة المرور</button>
+    <button class="btn btn-danger" onclick="logout()">خروج (${esc(currentUser.name || currentUser.email)})</button>
+  `;
+}
+
+async function showTeamModal() {
+  const users = await api('/api/users');
+  openModal(`
+    <div class="modal-head"><h3>فريق العمل والمستخدمون</h3><button class="btn btn-secondary btn-sm" onclick="closeModal()">إغلاق</button></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>الاسم</th><th>البريد</th><th>الدور</th><th></th></tr></thead>
+      <tbody>${users.map(u => `
+        <tr><td>${esc(u.name)}</td><td class="ltr">${esc(u.email)}</td>
+        <td><span class="badge ${u.role === 'admin' ? 'badge-primary' : ''}">${u.role === 'admin' ? 'مدير' : 'عضو فريق'}</span></td>
+        <td style="white-space:nowrap;">
+          <button class="btn btn-secondary btn-sm" onclick="resetUserPassword('${u.id}')">تغيير كلمة المرور</button>
+          ${u.id !== currentUser.id ? `<button class="btn btn-danger btn-sm" onclick="removeUser('${u.id}')">حذف</button>` : ''}
+        </td></tr>`).join('')}
+      </tbody></table></div>
+    <h4 style="margin:16px 0 8px;">إضافة عضو جديد</h4>
+    <form onsubmit="addTeamUser(event)">
+      <div class="form-grid">
+        <div class="field"><label>الاسم</label><input type="text" name="name" required /></div>
+        <div class="field"><label>البريد الإلكتروني</label><input type="text" name="email" required style="direction:ltr;" /></div>
+        <div class="field"><label>كلمة المرور (8 أحرف+)</label><input type="text" name="password" required minlength="8" style="direction:ltr;" /></div>
+        <div class="field"><label>الدور</label><select name="role"><option value="member">عضو فريق</option><option value="admin">مدير</option></select></div>
+      </div>
+      <div style="margin-top:12px;text-align:left;"><button class="btn btn-primary" type="submit">إضافة</button></div>
+    </form>
+  `);
+}
+
+async function addTeamUser(e) {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target).entries());
+  try {
+    await api('/api/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    showToast('تمت إضافة العضو');
+    await showTeamModal();
+  } catch (err) { alert(err.message); }
+}
+
+async function removeUser(id) {
+  if (!confirm('حذف هذا المستخدم؟')) return;
+  try {
+    await api(`/api/users/${id}`, { method: 'DELETE' });
+    await showTeamModal();
+  } catch (err) { alert(err.message); }
+}
+
+async function resetUserPassword(id) {
+  const password = prompt('كلمة المرور الجديدة (8 أحرف على الأقل):');
+  if (!password) return;
+  try {
+    await api(`/api/users/${id}/password`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+    showToast('تم تغيير كلمة المرور');
+  } catch (err) { alert(err.message); }
+}
+
+function showChangePasswordModal() {
+  openModal(`
+    <div class="modal-head"><h3>تغيير كلمة المرور</h3><button class="btn btn-secondary btn-sm" onclick="closeModal()">إغلاق</button></div>
+    <form onsubmit="changeMyPassword(event)">
+      <div class="field"><label>كلمة المرور الحالية</label><input type="password" name="currentPassword" required style="direction:ltr;" /></div>
+      <div class="field" style="margin-top:10px;"><label>كلمة المرور الجديدة (8 أحرف+)</label><input type="password" name="newPassword" required minlength="8" style="direction:ltr;" /></div>
+      <div style="margin-top:12px;text-align:left;"><button class="btn btn-primary" type="submit">حفظ</button></div>
+    </form>
+  `);
+}
+
+async function changeMyPassword(e) {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target).entries());
+  try {
+    await api('/api/auth/change-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    closeModal();
+    showToast('تم تغيير كلمة المرور');
+  } catch (err) { alert(err.message); }
 }
 
 async function loadProjects() {
@@ -112,6 +275,7 @@ function renderDashboard() {
   const headerActions = document.getElementById('headerActions');
   headerActions.innerHTML = `
     <button class="btn btn-primary" onclick="showNewProjectModal()">+ مشروع جديد</button>
+    ${userButtons()}
   `;
 
   const projects = state.projects;
@@ -222,6 +386,7 @@ function renderProjectDetail(p) {
     <button class="btn btn-secondary" onclick="backToDashboard()">← كل المشاريع</button>
     <button class="btn btn-primary" onclick="copyPortalLink('${esc(portalUrl)}')">نسخ رابط بوابة العميل</button>
     <a class="btn btn-success" href="${esc(portalUrl)}" target="_blank">معاينة بوابة العميل</a>
+    ${userButtons()}
   `;
 
   const currentStageIdx = STAGES.indexOf(p.stage);

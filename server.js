@@ -52,6 +52,105 @@ const storage = useSupabase
 
 const upload = multer({ storage, limits: { fileSize: 25 * 1024 * 1024 } });
 
+// ---------------- Authentication & Team Users ----------------
+const AUTH_SECRET = process.env.AUTH_SECRET ||
+  crypto.createHash('sha256').update('pmo-auth:' + (SUPABASE_KEY || 'local-dev-secret')).digest('hex');
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'youssefboss648@gmail.com').trim().toLowerCase();
+const USERS_PATH = path.join(DATA_DIR, 'users.json');
+const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
+  return `${salt}:${crypto.scryptSync(pw, salt, 64).toString('hex')}`;
+}
+
+function verifyPassword(pw, stored) {
+  const [salt, hash] = String(stored || '').split(':');
+  if (!salt || !hash) return false;
+  const expected = Buffer.from(hash, 'hex');
+  const actual = crypto.scryptSync(pw, salt, 64);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+function b64url(buf) {
+  return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function signToken(user) {
+  const payload = b64url(JSON.stringify({ id: user.id, email: user.email, role: user.role, exp: Date.now() + TOKEN_TTL_MS }));
+  const sig = b64url(crypto.createHmac('sha256', AUTH_SECRET).update(payload).digest());
+  return `${payload}.${sig}`;
+}
+
+function verifyToken(token) {
+  const [payload, sig] = String(token || '').split('.');
+  if (!payload || !sig) return null;
+  const expected = b64url(crypto.createHmac('sha256', AUTH_SECRET).update(payload).digest());
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+    if (!data.exp || data.exp < Date.now()) return null;
+    return data;
+  } catch (e) {
+    return null;
+  }
+}
+
+function readLocalUsers() {
+  try { return JSON.parse(fs.readFileSync(USERS_PATH, 'utf8')); } catch (e) { return []; }
+}
+
+function writeLocalUsers(users) {
+  fs.writeFileSync(USERS_PATH, JSON.stringify(users, null, 2), 'utf8');
+}
+
+async function listUsers() {
+  if (!useSupabase) return readLocalUsers();
+  const { data, error } = await supabase.from('pmo_users').select('data');
+  if (error) throw error;
+  return (data || []).map((r) => r.data);
+}
+
+async function saveUser(user) {
+  if (!useSupabase) {
+    const users = readLocalUsers();
+    const idx = users.findIndex((u) => u.id === user.id);
+    if (idx === -1) users.push(user); else users[idx] = user;
+    writeLocalUsers(users);
+    return user;
+  }
+  const { error } = await supabase.from('pmo_users').upsert({ id: user.id, email: user.email, data: user });
+  if (error) throw error;
+  return user;
+}
+
+async function deleteUserById(id) {
+  if (!useSupabase) {
+    writeLocalUsers(readLocalUsers().filter((u) => u.id !== id));
+    return;
+  }
+  const { error } = await supabase.from('pmo_users').delete().eq('id', id);
+  if (error) throw error;
+}
+
+const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, createdAt: u.createdAt });
+
+const failDelay = () => new Promise((r) => setTimeout(r, 500));
+
+function requireAuth(req, res, next) {
+  const header = req.headers.authorization || '';
+  const user = verifyToken(header.startsWith('Bearer ') ? header.slice(7) : '');
+  if (!user) return res.status(401).json({ error: 'غير مصرح - سجّل الدخول أولاً' });
+  req.user = user;
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'admin') return res.status(403).json({ error: 'هذه العملية للمدير فقط' });
+  next();
+}
+
 const DEFAULT_STAGES = [
   'Discovery',
   'BRD & Blueprint',
@@ -293,6 +392,103 @@ const wrap = (fn) => (req, res) =>
     console.error(err);
     res.status(500).json({ error: err.message || 'Internal server error' });
   });
+
+// Public endpoints: health, meta, auth, client portal (token link). Everything else needs login.
+app.use('/api', (req, res, next) => {
+  const p = req.path;
+  if (p === '/health' || p === '/meta' || p.startsWith('/auth/') || p.startsWith('/portal/')) return next();
+  return requireAuth(req, res, next);
+});
+
+app.get('/api/auth/status', wrap(async (req, res) => {
+  const users = await listUsers();
+  res.json({ setupRequired: users.length === 0, adminEmail: ADMIN_EMAIL });
+}));
+
+app.post('/api/auth/setup', wrap(async (req, res) => {
+  const users = await listUsers();
+  if (users.length > 0) return res.status(403).json({ error: 'تم إعداد النظام بالفعل' });
+  const password = String(req.body.password || '');
+  if (password.length < 8) return res.status(400).json({ error: 'كلمة المرور يجب ألا تقل عن 8 أحرف' });
+  const user = {
+    id: crypto.randomUUID(),
+    name: String(req.body.name || 'يوسف محمود صفوت').trim(),
+    email: ADMIN_EMAIL,
+    role: 'admin',
+    passwordHash: hashPassword(password),
+    createdAt: new Date().toISOString()
+  };
+  await saveUser(user);
+  res.status(201).json({ token: signToken(user), user: publicUser(user) });
+}));
+
+app.post('/api/auth/login', wrap(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const user = (await listUsers()).find((u) => u.email === email);
+  if (!user || !verifyPassword(password, user.passwordHash)) {
+    await failDelay();
+    return res.status(401).json({ error: 'البريد الإلكتروني أو كلمة المرور غير صحيحة' });
+  }
+  res.json({ token: signToken(user), user: publicUser(user) });
+}));
+
+app.get('/api/auth/me', requireAuth, wrap(async (req, res) => {
+  const user = (await listUsers()).find((u) => u.id === req.user.id);
+  if (!user) return res.status(401).json({ error: 'الحساب غير موجود' });
+  res.json({ user: publicUser(user) });
+}));
+
+app.post('/api/auth/change-password', requireAuth, wrap(async (req, res) => {
+  const user = (await listUsers()).find((u) => u.id === req.user.id);
+  if (!user || !verifyPassword(String(req.body.currentPassword || ''), user.passwordHash)) {
+    await failDelay();
+    return res.status(400).json({ error: 'كلمة المرور الحالية غير صحيحة' });
+  }
+  const next = String(req.body.newPassword || '');
+  if (next.length < 8) return res.status(400).json({ error: 'كلمة المرور الجديدة يجب ألا تقل عن 8 أحرف' });
+  user.passwordHash = hashPassword(next);
+  await saveUser(user);
+  res.json({ ok: true });
+}));
+
+app.get('/api/users', requireAuth, requireAdmin, wrap(async (req, res) => {
+  res.json((await listUsers()).map(publicUser));
+}));
+
+app.post('/api/users', requireAuth, requireAdmin, wrap(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  if (!/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: 'بريد إلكتروني غير صالح' });
+  if (password.length < 8) return res.status(400).json({ error: 'كلمة المرور يجب ألا تقل عن 8 أحرف' });
+  if ((await listUsers()).some((u) => u.email === email)) return res.status(400).json({ error: 'هذا البريد مسجل بالفعل' });
+  const user = {
+    id: crypto.randomUUID(),
+    name: String(req.body.name || email).trim(),
+    email,
+    role: req.body.role === 'admin' ? 'admin' : 'member',
+    passwordHash: hashPassword(password),
+    createdAt: new Date().toISOString()
+  };
+  await saveUser(user);
+  res.status(201).json(publicUser(user));
+}));
+
+app.patch('/api/users/:id/password', requireAuth, requireAdmin, wrap(async (req, res) => {
+  const user = (await listUsers()).find((u) => u.id === req.params.id);
+  if (!user) return res.status(404).json({ error: 'المستخدم غير موجود' });
+  const password = String(req.body.password || '');
+  if (password.length < 8) return res.status(400).json({ error: 'كلمة المرور يجب ألا تقل عن 8 أحرف' });
+  user.passwordHash = hashPassword(password);
+  await saveUser(user);
+  res.json({ ok: true });
+}));
+
+app.delete('/api/users/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
+  if (req.params.id === req.user.id) return res.status(400).json({ error: 'لا يمكنك حذف حسابك الحالي' });
+  await deleteUserById(req.params.id);
+  res.json({ ok: true });
+}));
 
 // --- Health & Meta ---
 
