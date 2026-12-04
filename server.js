@@ -757,6 +757,155 @@ app.post('/api/projects/:id/followups', wrap(async (req, res) => {
   res.status(201).json(entry);
 }));
 
+// --- Smart Voice Note Parser (Auto-classifies Tasks, Data Requests, Docs/MoM, Follow-ups, Servers) ---
+function computeRelativeDate(text) {
+  const now = new Date();
+  const addDays = (d) => {
+    const dt = new Date(now);
+    dt.setDate(dt.getDate() + d);
+    return dt.toISOString().slice(0, 10);
+  };
+  if (/(بعد بكره|بعد بكرة|بعد غد|day after tomorrow)/i.test(text)) return addDays(2);
+  if (/(بكره|بكرة|غدا|غداً|tomorrow)/i.test(text)) return addDays(1);
+  if (/(النهارده|النهاردة|اليوم|today)/i.test(text)) return addDays(0);
+  const m = text.match(/(?:بعد|خلال|in)\s+(\d+)\s+(?:يوم|أيام|ايام|days?)/i);
+  if (m) return addDays(parseInt(m[1], 10));
+  if (/(الاسبوع الجاي|الأسبوع الجاي|الأسبوع القادم|next week)/i.test(text)) return addDays(7);
+  return '';
+}
+
+function classifyVoiceClause(rawText, defaultAssignee) {
+  const text = rawText.trim();
+  const lower = text.toLowerCase();
+  const dueDate = computeRelativeDate(text);
+
+  // 1. Document / MoM / BRD / Blueprint / UAT / Handover / Sign-off
+  if (/(محضر|اجتماع|\bmom\b|\bbrd\b|blueprint|fit-?gap|\buat\b|handover|sign-?off|اعتماد وثيقة|تسليم نهائي)/i.test(text)) {
+    let docType = 'MoM';
+    if (/\bbrd\b|متطلبات الأعمال/i.test(text)) docType = 'BRD';
+    else if (/blueprint/i.test(text)) docType = 'Blueprint';
+    else if (/fit-?gap/i.test(text)) docType = 'Fit-Gap';
+    else if (/\buat\b|اختبار قبول/i.test(text)) docType = 'UAT';
+    else if (/handover|تسليم نهائي/i.test(text)) docType = 'Handover';
+    else if (/sign-?off|توقيع الإطلاق/i.test(text)) docType = 'Sign-off';
+    const status = /(معتمد|تم الاعتماد|approved)/i.test(text)
+      ? 'Approved'
+      : /(بانتظار العميل|عند العميل|waiting)/i.test(text) ? 'Waiting Client' : 'Draft';
+    return {
+      kind: 'document',
+      docType,
+      title: text.slice(0, 120),
+      status,
+      version: 'v1.0',
+      meetingDate: new Date().toISOString().slice(0, 10),
+      notes: 'مسجل صوتياً (Voice Capture)'
+    };
+  }
+
+  // 2. Client Data Request (Excel, COA, Opening balances, Products, Employees)
+  if (/(داتا|شيت|اكسيل|إكسل|excel|شجرة الحسابات|coa|أرصدة|ارصدة|افتتاحية|قائمة الأصناف|الأصناف|بيانات الموظفين|يبعت ملف|ملف من العميل|data migration)/i.test(text)) {
+    let category = 'Other';
+    if (/(حسابات|coa|أرصدة|ارصدة|ميزان|ضرائب|accounting)/i.test(text)) category = 'Accounting';
+    else if (/(أصناف|اصناف|مخزن|مخزون|منتجات|bom|inventory)/i.test(text)) category = 'Inventory';
+    else if (/(عملاء|موردين|مبيعات|مشتريات|sales|purchase)/i.test(text)) category = 'Sales/Purchase';
+    else if (/(موظفين|رواتب|عقود|إجازات|hr)/i.test(text)) category = 'HR';
+    else if (/(تصنيع|إنتاج|manufacturing)/i.test(text)) category = 'Manufacturing';
+    const status = /(تم الرفع|اترفع|imported)/i.test(text)
+      ? 'Imported'
+      : /(تعديل|ناقص|مراجعة|revision)/i.test(text)
+        ? 'Needs Revision'
+        : /(استلمت|وصلت|بعت|received)/i.test(text) ? 'Received' : 'Requested';
+    return {
+      kind: 'data',
+      title: text.slice(0, 120),
+      category,
+      status,
+      dueDate,
+      pmNote: 'مسجل صوتياً (Voice Capture)'
+    };
+  }
+
+  // 3. Follow-up Log (Call / WhatsApp / Meeting with client)
+  if (/(كلمت|اتصلت|تواصلت|بعت للعميل|بعتله|واتساب|واتس|مكالمة|متابعة مع|called|whatsapp|emailed|followed up)/i.test(text)) {
+    let channel = 'WhatsApp';
+    if (/(مكالمة|اتصلت|كلمت|تليفون|call|phone)/i.test(text)) channel = 'Call';
+    else if (/(ميتنج|اجتماع|زيارة|meeting|zoom|teams)/i.test(text)) channel = 'Meeting';
+    else if (/(إيميل|ايميل|بريد|email|mail)/i.test(text)) channel = 'Email';
+    return {
+      kind: 'followup',
+      date: new Date().toISOString().slice(0, 10),
+      channel,
+      summary: text,
+      nextAction: dueDate ? `متابعة بتاريخ ${dueDate}` : '',
+      by: defaultAssignee
+    };
+  }
+
+  // 4. Server / Environment
+  if (/(سيرفر|server|staging|production|odoo\.sh|vps|داتابيز|قاعدة بيانات)/i.test(lower)) {
+    const envType = /(prod|production|لايف|إنتاج)/i.test(lower) ? 'Production' : /(local|محلي)/i.test(lower) ? 'Local' : 'Staging';
+    const hosting = /(odoo\.sh)/i.test(lower) ? 'Odoo.sh' : /(on-?prem|داخلي)/i.test(lower) ? 'On-Premise' : 'VPS';
+    const urlMatch = text.match(/https?:\/\/[^\s]+/i);
+    return {
+      kind: 'server',
+      envType,
+      hosting,
+      url: urlMatch ? urlMatch[0] : '',
+      dbName: '',
+      ipAddress: '',
+      sshOrPanelNote: text,
+      status: 'Active'
+    };
+  }
+
+  // 5. Default -> Task
+  const isClient = /(معلق على العميل|بانتظار العميل|على العميل|من العميل|مستني العميل|waiting on client|client needs)/i.test(text);
+  const priority = /(عاجل|ضروري|مهم جدا|مهم جداً|أولوية عالية|اولوية عالية|high|urgent|asap)/i.test(text)
+    ? 'High'
+    : /(بسيط|منخفض|مش مستعجل|low)/i.test(text) ? 'Low' : 'Medium';
+  const status = /(معلق|متوقف|blocked)/i.test(text)
+    ? 'Blocked'
+    : /(شغال|جاري|in progress)/i.test(text)
+      ? 'In Progress'
+      : /(خلص|تم|مكتمل|done)/i.test(text) ? 'Done' : 'Todo';
+  return {
+    kind: 'task',
+    title: text.slice(0, 140),
+    ownerType: isClient ? 'Waiting on Client' : 'Internal Team',
+    assignee: isClient ? 'العميل' : defaultAssignee,
+    priority,
+    status,
+    dueDate,
+    notes: 'مسجل صوتياً (Voice Capture)'
+  };
+}
+
+app.post('/api/voice-parse', wrap(async (req, res) => {
+  const transcript = String(req.body.transcript || '').trim();
+  if (!transcript) return res.status(400).json({ error: 'النص الصوتي فارغ' });
+
+  const projects = await listProjects();
+  let matchedProjectId = req.body.projectId || '';
+  if (!matchedProjectId && projects.length) {
+    const lower = transcript.toLowerCase();
+    const found = projects.find((p) => {
+      const tokens = `${p.name} ${p.clientName}`.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
+      return tokens.some((w) => lower.includes(w));
+    });
+    matchedProjectId = found ? found.id : projects[0].id;
+  }
+
+  const defaultAssignee = (req.user && req.user.email) ? 'Youssef Mahmoud Safwat' : 'Youssef Mahmoud Safwat';
+  // Split multi-item voice notes by natural separators
+  const clauses = transcript
+    .split(/(?:\n+|،|\.|؛|\s+وكمان\s+|\s+وأيضاً\s+|\s+وايضا\s+|\s+وبعدين\s+|\s+and also\s+)/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 4);
+
+  const items = (clauses.length ? clauses : [transcript]).map((c) => classifyVoiceClause(c, defaultAssignee));
+  res.json({ projectId: matchedProjectId, items });
+}));
+
 // --- Client Portal API (Public via shareable token) ---
 
 app.get('/api/portal/:token', wrap(async (req, res) => {

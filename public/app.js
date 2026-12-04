@@ -120,8 +120,16 @@ async function init() {
   await renderLogin();
 }
 
+function updateVoiceFabVisibility(show) {
+  const fab = document.getElementById('voiceFab');
+  if (!fab) return;
+  if (show) fab.classList.add('visible');
+  else fab.classList.remove('visible');
+}
+
 async function renderLogin() {
   applyLangDir();
+  updateVoiceFabVisibility(false);
   document.getElementById('headerActions').innerHTML = `${langButtonHtml()}`;
   renderInstallButton();
   let status = { setupRequired: false, adminEmail: '' };
@@ -269,6 +277,7 @@ async function loadProjects() {
 
 function renderAdmin() {
   applyLangDir();
+  updateVoiceFabVisibility(true);
   if (state.activeProjectId) {
     const project = state.projects.find((p) => p.id === state.activeProjectId);
     if (project) {
@@ -709,6 +718,7 @@ function renderFollowUpsTab(panel, p) {
 // --- Client Portal View ---
 async function renderClientPortal(token) {
   applyLangDir();
+  updateVoiceFabVisibility(false);
   document.getElementById('headerTitle').textContent = t('portalBrandTitle');
   document.getElementById('headerSub').textContent = t('portalBrandSub');
   document.getElementById('headerActions').innerHTML = `${langButtonHtml()}`;
@@ -1138,6 +1148,239 @@ function renderInstallButton() {
     btn.remove();
   };
   container.prepend(btn);
+}
+
+// --- Smart Voice Capture ---
+let voiceRec = null;
+let voiceIsRecording = false;
+let voiceParsedItems = [];
+
+function openVoiceModal() {
+  if (!state.projects.length) {
+    showToast(t('noProjects'));
+    return;
+  }
+  voiceParsedItems = [];
+  const defaultProjectId = state.activeProjectId || state.projects[0].id;
+  const defaultSpeechLang = getLang() === 'en' ? 'en-US' : 'ar-EG';
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  openModal(`
+    <div class="modal-head">
+      <h3>${t('voiceModalTitle')}</h3>
+      <button class="btn btn-secondary btn-sm" onclick="stopVoiceRec(); closeModal()">${t('close')}</button>
+    </div>
+
+    <div class="form-grid" style="margin-bottom:12px;">
+      <div class="field">
+        <label>${t('voiceTargetProject')}</label>
+        <select id="voiceProjectSelect">
+          ${state.projects.map(p => `<option value="${p.id}" ${p.id === defaultProjectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>${t('voiceSpeechLang')}</label>
+        <select id="voiceSpeechLang">
+          <option value="ar-EG" ${defaultSpeechLang === 'ar-EG' ? 'selected' : ''}>العربية (مصر / عام)</option>
+          <option value="ar-SA">العربية (الخليج)</option>
+          <option value="en-US" ${defaultSpeechLang === 'en-US' ? 'selected' : ''}>English</option>
+        </select>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+      ${SpeechRec
+        ? `<button type="button" id="voiceToggleBtn" class="btn btn-primary voice-mic-btn" onclick="toggleVoiceRec()">${t('voiceStart')}</button>`
+        : `<span style="color:var(--warning);font-size:12px;">${t('voiceNotSupported')}</span>`
+      }
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+        <input type="checkbox" id="voiceAutoSaveChk" checked style="width:auto;" />
+        ${t('voiceAutoSave')}
+      </label>
+      <span id="voiceStatusText" style="font-size:12px;color:var(--muted);"></span>
+    </div>
+
+    <div class="field">
+      <textarea id="voiceTranscript" rows="4" placeholder="${esc(t('voicePlaceholder'))}"></textarea>
+    </div>
+
+    <div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary" onclick="parseVoiceTranscript(false)">${t('voiceParseBtn')}</button>
+    </div>
+
+    <div id="voicePreviewArea" style="margin-top:14px;"></div>
+  `);
+
+  if (SpeechRec) {
+    startVoiceRec();
+  }
+}
+
+function toggleVoiceRec() {
+  if (voiceIsRecording) stopVoiceRec();
+  else startVoiceRec();
+}
+
+function startVoiceRec() {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) return;
+  stopVoiceRec();
+
+  const rec = new SpeechRec();
+  rec.lang = document.getElementById('voiceSpeechLang')?.value || 'ar-EG';
+  rec.continuous = true;
+  rec.interimResults = true;
+
+  const ta = document.getElementById('voiceTranscript');
+  const baseText = ta ? ta.value.trim() : '';
+  let finalText = baseText ? baseText + ' ' : '';
+
+  rec.onstart = () => {
+    voiceIsRecording = true;
+    const btn = document.getElementById('voiceToggleBtn');
+    const st = document.getElementById('voiceStatusText');
+    if (btn) { btn.textContent = t('voiceStop'); btn.classList.add('recording'); }
+    if (st) st.textContent = t('voiceListening');
+  };
+
+  rec.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const part = event.results[i][0].transcript;
+      if (event.results[i].isFinal) finalText += part + ' ';
+      else interim += part;
+    }
+    if (ta) ta.value = (finalText + interim).trim();
+  };
+
+  rec.onerror = (e) => {
+    const st = document.getElementById('voiceStatusText');
+    if (st) st.textContent = e.error;
+  };
+
+  rec.onend = () => {
+    const wasRecording = voiceIsRecording;
+    voiceIsRecording = false;
+    const btn = document.getElementById('voiceToggleBtn');
+    const st = document.getElementById('voiceStatusText');
+    if (btn) { btn.textContent = t('voiceStart'); btn.classList.remove('recording'); }
+    if (st) st.textContent = '';
+
+    const text = document.getElementById('voiceTranscript')?.value.trim();
+    if (wasRecording && text) {
+      const autoSave = document.getElementById('voiceAutoSaveChk')?.checked;
+      parseVoiceTranscript(Boolean(autoSave));
+    }
+  };
+
+  voiceRec = rec;
+  rec.start();
+}
+
+function stopVoiceRec() {
+  if (voiceRec && voiceIsRecording) {
+    try { voiceRec.stop(); } catch (e) {}
+  }
+}
+
+async function parseVoiceTranscript(autoSave) {
+  const transcript = document.getElementById('voiceTranscript')?.value.trim();
+  if (!transcript) return;
+  const projectId = document.getElementById('voiceProjectSelect')?.value || state.activeProjectId || '';
+  try {
+    const res = await api('/api/voice-parse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transcript, projectId })
+    });
+    if (res.projectId) {
+      const sel = document.getElementById('voiceProjectSelect');
+      if (sel) sel.value = res.projectId;
+    }
+    voiceParsedItems = res.items || [];
+    if (autoSave && voiceParsedItems.length) {
+      await saveAllVoiceItems();
+      return;
+    }
+    renderVoicePreview();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+function renderVoicePreview() {
+  const area = document.getElementById('voicePreviewArea');
+  if (!area) return;
+  if (!voiceParsedItems.length) { area.innerHTML = ''; return; }
+  const kindLabels = t('voiceKindLabels') || {};
+  area.innerHTML = `
+    ${voiceParsedItems.map((item, idx) => `
+      <div class="voice-item-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+          <select onchange="voiceParsedItems[${idx}].kind=this.value" style="width:auto;padding:4px 8px;font-size:12px;font-weight:700;">
+            ${['task','data','document','followup','server'].map(k => `<option value="${k}" ${item.kind===k?'selected':''}>${esc(kindLabels[k] || k)}</option>`).join('')}
+          </select>
+          <div class="badges">
+            ${item.priority ? `<span class="badge ${item.priority==='High'?'badge-danger':''}">${esc(item.priority)}</span>` : ''}
+            ${item.ownerType ? `<span class="badge badge-warning">${item.ownerType==='Waiting on Client'?t('waitingOnClient'):t('internalTeam')}</span>` : ''}
+            ${item.docType ? `<span class="badge badge-primary">${esc(item.docType)}</span>` : ''}
+            ${item.category ? `<span class="badge badge-info">${esc(item.category)}</span>` : ''}
+            ${item.channel ? `<span class="badge badge-info">${esc(item.channel)}</span>` : ''}
+            ${item.dueDate ? `<span class="badge ltr">${esc(item.dueDate)}</span>` : ''}
+            <button type="button" class="btn btn-danger btn-sm" onclick="voiceParsedItems.splice(${idx},1); renderVoicePreview()">${t('delete')}</button>
+          </div>
+        </div>
+        <div style="font-size:13px;font-weight:600;">${esc(item.title || item.summary || item.sshOrPanelNote || '')}</div>
+      </div>
+    `).join('')}
+    <div style="display:flex;justify-content:flex-end;margin-top:10px;">
+      <button type="button" class="btn btn-success" onclick="saveAllVoiceItems()">${t('voiceSaveAllBtn')} (${voiceParsedItems.length})</button>
+    </div>
+  `;
+}
+
+async function saveAllVoiceItems() {
+  const projectId = document.getElementById('voiceProjectSelect')?.value || state.activeProjectId;
+  if (!projectId || !voiceParsedItems.length) return;
+  let lastTab = 'tasks';
+  for (const item of voiceParsedItems) {
+    if (item.kind === 'task') {
+      await api(`/api/projects/${projectId}/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item) });
+      lastTab = 'tasks';
+    } else if (item.kind === 'data') {
+      await api(`/api/projects/${projectId}/data-requests`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item) });
+      lastTab = 'data';
+    } else if (item.kind === 'document') {
+      const fd = new FormData();
+      fd.append('docType', item.docType || 'MoM');
+      fd.append('title', item.title || item.summary || 'MoM');
+      fd.append('status', item.status || 'Draft');
+      fd.append('version', item.version || 'v1.0');
+      fd.append('meetingDate', item.meetingDate || new Date().toISOString().slice(0, 10));
+      fd.append('notes', item.notes || '');
+      await api(`/api/projects/${projectId}/documents`, { method: 'POST', body: fd });
+      lastTab = 'documents';
+    } else if (item.kind === 'followup') {
+      await api(`/api/projects/${projectId}/followups`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        date: item.date || new Date().toISOString().slice(0, 10),
+        channel: item.channel || 'WhatsApp',
+        summary: item.summary || item.title || '',
+        nextAction: item.nextAction || '',
+        by: item.by || 'Youssef Mahmoud Safwat'
+      }) });
+      lastTab = 'followups';
+    } else if (item.kind === 'server') {
+      await api(`/api/projects/${projectId}/servers`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item) });
+      lastTab = 'servers';
+    }
+  }
+  const savedCount = voiceParsedItems.length;
+  voiceParsedItems = [];
+  closeModal();
+  state.activeProjectId = projectId;
+  state.activeTab = lastTab;
+  showToast(`${t('voiceSavedCount')} ${savedCount}`);
+  await loadProjects();
 }
 
 init();

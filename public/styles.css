@@ -397,6 +397,46 @@ tbody tr:hover td { background: #fcfafc; }
 }
 .toast-msg.show { display: block; }
 
+/* ---------- Floating Voice Mic Button ---------- */
+.voice-fab {
+  position: fixed;
+  bottom: 24px;
+  inset-inline-end: 24px;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: none;
+  background: linear-gradient(135deg, var(--primary), var(--accent));
+  color: #fff;
+  font-size: 24px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 90;
+  box-shadow: 0 10px 28px rgba(113, 75, 103, 0.45);
+  transition: transform 0.15s ease;
+}
+.voice-fab.visible { display: flex; }
+.voice-fab:hover { transform: scale(1.06); }
+.voice-fab.recording, .voice-mic-btn.recording {
+  background: #dc2626 !important;
+  animation: pulse-mic 1.2s infinite;
+}
+@keyframes pulse-mic {
+  0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
+  70% { box-shadow: 0 0 0 16px rgba(220, 38, 38, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+}
+
+.voice-item-card {
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+
 .ltr { direction: ltr; display: inline-block; }
 
 code { background: var(--primary-soft); color: var(--primary); padding: 2px 7px; border-radius: 6px; font-size: 12px; }
