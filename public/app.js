@@ -1210,10 +1210,6 @@ function openVoiceModal() {
 
     <div id="voicePreviewArea" style="margin-top:14px;"></div>
   `);
-
-  if (SpeechRec) {
-    startVoiceRec();
-  }
 }
 
 function toggleVoiceRec() {
@@ -1221,66 +1217,93 @@ function toggleVoiceRec() {
   else startVoiceRec();
 }
 
+function voiceErrorMessage(code) {
+  const isEn = getLang() === 'en';
+  const map = {
+    'not-allowed': isEn ? 'Microphone permission denied. Allow mic access in browser settings.' : 'تم رفض صلاحية الميكروفون. اسمح بالميكروفون من أيقونة القفل بجانب الرابط.',
+    'service-not-allowed': isEn ? 'Voice service is blocked in this embedded browser. Open the link in Chrome/Edge or mobile browser, or press Win+H in the text box.' : 'هذا المتصفح المدمج يمنع التسجيل المباشر. افتح الرابط في Chrome العادي أو الموبايل، أو اضغط داخل مربع النص واضغط Win+H (أو ميكروفون الكيبورد).',
+    'network': isEn ? 'Speech service network error (common in embedded browsers). Open in Chrome/Edge or use Win+H / keyboard mic in the text box.' : 'تعذر الاتصال بخدمة الصوت في هذا المتصفح. افتح الرابط في Google Chrome العادي أو الموبايل، أو استخدم Win+H داخل مربع النص ثم اضغط تحليل وتصنيف.',
+    'audio-capture': isEn ? 'No microphone detected on this device.' : 'لم يتم العثور على ميكروفون متصل بهذا الجهاز.',
+    'no-speech': isEn ? 'No speech detected. Try speaking closer to the mic.' : 'لم يتم سماع صوت. حاول التحدث بصوت أوضح.'
+  };
+  return map[code] || (isEn ? `Voice error: ${code}` : `خطأ في التسجيل: ${code}`);
+}
+
 function startVoiceRec() {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRec) return;
+  const st = document.getElementById('voiceStatusText');
+  if (!SpeechRec) {
+    if (st) { st.style.color = 'var(--danger)'; st.textContent = t('voiceNotSupported'); }
+    return;
+  }
   stopVoiceRec();
 
-  const rec = new SpeechRec();
-  rec.lang = document.getElementById('voiceSpeechLang')?.value || 'ar-EG';
-  rec.continuous = true;
-  rec.interimResults = true;
+  try {
+    const rec = new SpeechRec();
+    rec.lang = document.getElementById('voiceSpeechLang')?.value || 'ar-EG';
+    rec.continuous = true;
+    rec.interimResults = true;
 
-  const ta = document.getElementById('voiceTranscript');
-  const baseText = ta ? ta.value.trim() : '';
-  let finalText = baseText ? baseText + ' ' : '';
+    const ta = document.getElementById('voiceTranscript');
+    const baseText = ta ? ta.value.trim() : '';
+    let finalText = baseText ? baseText + ' ' : '';
 
-  rec.onstart = () => {
-    voiceIsRecording = true;
-    const btn = document.getElementById('voiceToggleBtn');
-    const st = document.getElementById('voiceStatusText');
-    if (btn) { btn.textContent = t('voiceStop'); btn.classList.add('recording'); }
-    if (st) st.textContent = t('voiceListening');
-  };
+    rec.onstart = () => {
+      voiceIsRecording = true;
+      const btn = document.getElementById('voiceToggleBtn');
+      const stEl = document.getElementById('voiceStatusText');
+      if (btn) { btn.textContent = t('voiceStop'); btn.classList.add('recording'); }
+      if (stEl) { stEl.style.color = 'var(--accent)'; stEl.textContent = t('voiceListening'); }
+    };
 
-  rec.onresult = (event) => {
-    let interim = '';
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const part = event.results[i][0].transcript;
-      if (event.results[i].isFinal) finalText += part + ' ';
-      else interim += part;
-    }
-    if (ta) ta.value = (finalText + interim).trim();
-  };
+    rec.onresult = (event) => {
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const part = event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalText += part + ' ';
+        else interim += part;
+      }
+      if (ta) ta.value = (finalText + interim).trim();
+    };
 
-  rec.onerror = (e) => {
-    const st = document.getElementById('voiceStatusText');
-    if (st) st.textContent = e.error;
-  };
+    rec.onerror = (e) => {
+      voiceIsRecording = false;
+      voiceRec = null;
+      const btn = document.getElementById('voiceToggleBtn');
+      const stEl = document.getElementById('voiceStatusText');
+      if (btn) { btn.textContent = t('voiceStart'); btn.classList.remove('recording'); }
+      if (stEl) { stEl.style.color = 'var(--danger)'; stEl.textContent = voiceErrorMessage(e.error); }
+    };
 
-  rec.onend = () => {
-    const wasRecording = voiceIsRecording;
+    rec.onend = () => {
+      const wasRecording = voiceIsRecording;
+      voiceIsRecording = false;
+      voiceRec = null;
+      const btn = document.getElementById('voiceToggleBtn');
+      if (btn) { btn.textContent = t('voiceStart'); btn.classList.remove('recording'); }
+
+      const text = document.getElementById('voiceTranscript')?.value.trim();
+      if (wasRecording && text) {
+        const autoSave = document.getElementById('voiceAutoSaveChk')?.checked;
+        parseVoiceTranscript(Boolean(autoSave));
+      }
+    };
+
+    voiceRec = rec;
+    rec.start();
+  } catch (err) {
     voiceIsRecording = false;
-    const btn = document.getElementById('voiceToggleBtn');
-    const st = document.getElementById('voiceStatusText');
-    if (btn) { btn.textContent = t('voiceStart'); btn.classList.remove('recording'); }
-    if (st) st.textContent = '';
-
-    const text = document.getElementById('voiceTranscript')?.value.trim();
-    if (wasRecording && text) {
-      const autoSave = document.getElementById('voiceAutoSaveChk')?.checked;
-      parseVoiceTranscript(Boolean(autoSave));
-    }
-  };
-
-  voiceRec = rec;
-  rec.start();
+    voiceRec = null;
+    if (st) { st.style.color = 'var(--danger)'; st.textContent = err.message || 'Voice start failed'; }
+  }
 }
 
 function stopVoiceRec() {
-  if (voiceRec && voiceIsRecording) {
+  if (voiceRec) {
     try { voiceRec.stop(); } catch (e) {}
+    voiceRec = null;
   }
+  voiceIsRecording = false;
 }
 
 async function parseVoiceTranscript(autoSave) {
