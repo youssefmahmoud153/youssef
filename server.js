@@ -24,8 +24,12 @@ const supabase = useSupabase
   : null;
 
 if (!useSupabase) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  } catch (e) {
+    console.warn('Local storage unavailable (read-only filesystem). Configure Supabase.');
+  }
 }
 
 app.use(express.json({ limit: '10mb' }));
@@ -619,6 +623,10 @@ app.post('/api/portal/:token/documents/:docId/signoff', wrap(async (req, res) =>
   res.json(doc);
 }));
 
-app.listen(PORT, () => {
-  console.log(`Perfect PMO Hub running at http://localhost:${PORT} [storage: ${useSupabase ? 'supabase' : 'local'}]`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Perfect PMO Hub running at http://localhost:${PORT} [storage: ${useSupabase ? 'supabase' : 'local'}]`);
+  });
+}
+
+module.exports = app;
