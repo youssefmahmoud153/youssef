@@ -336,7 +336,7 @@ input:focus, select:focus, textarea:focus {
 
 table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); }
 
-th, td { text-align: right; padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+th, td { text-align: start; padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 
 th {
   background: var(--surface-alt);
@@ -427,7 +427,7 @@ a { color: var(--accent); }
   box-shadow: 0 8px 20px rgba(113, 75, 103, 0.4);
 }
 .login-card h2 { margin: 0 0 4px; font-weight: 800; }
-.login-card form { text-align: right; }
+.login-card form { text-align: start; }
 
 @media (max-width: 640px) {
   .projects-grid { grid-template-columns: 1fr; }
